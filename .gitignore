@@ -9,8 +9,7 @@ __pycache__/
 # Checkpoints de treinamento (grandes, não versionar)
 checkpoints/
 
-# Modelo treinado (grande demais para Git; use Git LFS ou hospede separado)
-model/modelo_bertimbau_clickbait/model.safetensors
+# Otimizador do modelo (grande demais e desnecessário para inferência)
 model/modelo_bertimbau_clickbait/optimizer.pt
 
 # Splits gerados automaticamente pelo treino
