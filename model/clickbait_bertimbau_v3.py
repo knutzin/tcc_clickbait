@@ -236,7 +236,7 @@ def treinar_bertimbau(
 
     tokenizer = AutoTokenizer.from_pretrained(MODELO_BASE, do_lower_case=False,)
 
-    model = AutoModelForSequenceClassification.from_pretrained(MODELO_BASE, num_labels=2, id2label={0: "LEGITIMA", 1: "CLICKBAIT"}, label2id={"LEGITIMA": 0, "CLICKBAIT": 1},)
+    model = AutoModelForSequenceClassification.from_pretrained(MODELO_BASE, num_labels=2, id2label={0: "NAO_CLICKBAIT", 1: "CLICKBAIT"}, label2id={"NAO_CLICKBAIT": 0, "CLICKBAIT": 1},)
 
     dados_treino = DatasetTitulos(df_treino[COLUNA_TITULO], df_treino[COLUNA_ROTULO], tokenizer,)
     dados_validacao = DatasetTitulos(df_validacao[COLUNA_TITULO], df_validacao[COLUNA_ROTULO], tokenizer,)
@@ -345,7 +345,7 @@ def treinar_bertimbau(
             indent=2,
         )
 
-    pd.DataFrame(cm, index=["real_0_legitima", "real_1_clickbait"], columns=["pred_0_legitima", "pred_1_clickbait"],).to_csv(model_dir / "confusion_matrix.csv", encoding="utf-8",)
+    pd.DataFrame(cm, index=["real_0_nao_clickbait", "real_1_clickbait"], columns=["pred_0_nao_clickbait", "pred_1_clickbait"],).to_csv(model_dir / "confusion_matrix.csv", encoding="utf-8",)
 
     # Salva os conjuntos usados no treinamento, validação e teste.
     df_treino.to_csv(output_dir / "split_train.csv", index=False, sep=";")
@@ -462,35 +462,39 @@ def classificar_csv(
 
     print(f"Arquivo rotulado salvo em: {Path(output_path).resolve()}")
 
+# Imports da API — opcionais: só necessários quando o servidor FastAPI é iniciado.
+# Movidos para o escopo do módulo para que o Pydantic v2 consiga resolver
+# ForwardRefs corretamente quando os modelos são usados com Body().
+try:
+    from fastapi import Body, FastAPI, HTTPException
+    from pydantic import BaseModel, Field, field_validator
+
+    class HeadlineRequest(BaseModel):
+        titulo: str = Field(min_length=1, max_length=1000)
+
+    class BatchRequest(BaseModel):
+        titulos: list[str]
+
+        @field_validator("titulos")
+        @classmethod
+        def validar_titulos(cls, v: list[str]) -> list[str]:
+            if len(v) < 1:
+                raise ValueError("A lista de títulos não pode ser vazia.")
+            if len(v) > 100:
+                raise ValueError("Máximo de 100 títulos por requisição.")
+            return v
+
+except ImportError:
+    pass  # FastAPI/Pydantic não instalados — modo treino/inferência apenas
+
 
 def criar_api(model_dir: str):
-    # Imports usados somente quando a API é iniciada.
-    from fastapi import FastAPI, HTTPException
-    from fastapi.middleware.cors import CORSMiddleware
-    from pydantic import BaseModel, Field
-
     classifier = ClassificadorClickbait(model_dir)
 
     app = FastAPI(
         title="API de Classificação de Clickbait - BERTimbau",
         version="1.0.0",
     )
-
-    # Durante os testes, a API aceita chamadas de qualquer origem.
-    # Depois, pode ser limitado ao ID da extensão do Chrome.
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=False,
-        allow_methods=["GET", "POST"],
-        allow_headers=["*"],
-    )
-
-    class HeadlineRequest(BaseModel):
-        titulo: str = Field(min_length=1, max_length=1000)
-
-    class BatchRequest(BaseModel):
-        titulos: list[str] = Field(min_length=1, max_length=100)
 
     @app.get("/health")
     def health():
@@ -502,14 +506,14 @@ def criar_api(model_dir: str):
         }
 
     @app.post("/classificar")
-    def classificar(request: HeadlineRequest):
+    def classificar(request: HeadlineRequest = Body(...)):
         try:
             return classifier.predict_one(request.titulo)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
     @app.post("/classificar-lote")
-    def classificar_lote(request: BatchRequest):
+    def classificar_lote(request: BatchRequest = Body(...)):
         try:
             return {
                 "resultados": classifier.predict_many(request.titulos)
@@ -557,7 +561,7 @@ def criar_parser():
 
     serve_parser = subparsers.add_parser("serve")
     serve_parser.add_argument("--model-dir", required=True)
-    serve_parser.add_argument("--host", default="0.0.0.0")
+    serve_parser.add_argument("--host", default="127.0.0.1")
     serve_parser.add_argument("--port", type=int, default=8000)
 
     classify_parser = subparsers.add_parser("classify")

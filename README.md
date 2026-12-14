@@ -1,8 +1,8 @@
-# Detecção de Clickbait com BERTimbau
+# tcc_clickbait — Detecção de Clickbait com BERTimbau
 
-Projeto de Trabalho de Conclusão de Curso (TCC) voltado à classificação automática de manchetes em português como **clickbait** ou **não clickbait**, utilizando ajuste fino (*fine-tuning*) do BERTimbau.
+Projeto de Trabalho de Conclusão de Curso (TCC) voltado à classificação automática de manchetes de notícias em português como **clickbait** ou **não clickbait**, utilizando ajuste fino (*fine-tuning*) do [BERTimbau](https://huggingface.co/neuralmind/bert-base-portuguese-cased) (`neuralmind/bert-base-portuguese-cased`).
 
-O repositório reúne uma base rotulada, um script para treinamento e inferência e um notebook para experimentação no Google Colab. O modelo-base utilizado é `neuralmind/bert-base-portuguese-cased`.
+O repositório reúne a base rotulada, o pipeline de treinamento e inferência, os pesos do modelo treinado (via Git LFS), uma API HTTP em FastAPI, uma extensão para Google Chrome/Edge para classificação em tempo real e um notebook para experimentação no Google Colab.
 
 ## Funcionalidades
 
@@ -12,39 +12,82 @@ O repositório reúne uma base rotulada, um script para treinamento e inferênci
 - Escolha do limiar de classificação com base no F1 de clickbait na validação.
 - Avaliação no conjunto de teste e exportação das métricas e da matriz de confusão.
 - Classificação de títulos individuais ou de arquivos CSV.
-- API HTTP com FastAPI para classificação individual e em lote.
+- API HTTP local com FastAPI para classificação individual e em lote.
+- Extensão Chrome (Manifest V3) para classificação automática de manchetes em portais de notícias.
 - Notebook com análise de falsos negativos e testes manuais.
 
 ## Classes
 
-| Valor | Classe no código | Significado |
-| --- | --- | --- |
-| `0` | `LEGITIMA` | Manchete rotulada como não clickbait |
-| `1` | `CLICKBAIT` | Manchete rotulada como clickbait |
+| Valor | Classe no código | Exibição na extensão | Significado |
+| --- | --- | --- | --- |
+| `0` | `NAO_CLICKBAIT` | `✓ Não Clickbait` | Manchete rotulada como não clickbait |
+| `1` | `CLICKBAIT` | `⚠️ Clickbait` | Manchete rotulada como clickbait |
 
-A classificação considera apenas o título. O rótulo `LEGITIMA` é o nome usado pelo código e não representa uma verificação da veracidade da notícia.
+A classificação considera apenas o título da manchete e não representa uma verificação da veracidade da notícia.
 
 ## Estrutura do repositório
 
 ```text
 tcc_clickbait/
 ├── README.md
-├── clickbait_bertimbau_v3.py
-├── novo dataset + noticias clickbait csv.csv
-└── tcc_clickbait.ipynb
+├── model/          # Modelo BERTimbau, scripts de treino/inferência, API FastAPI e pesos (Git LFS)
+├── extension/      # Extensão Chrome (Manifest V3) para classificação em tempo real
+├── data/           # Dataset CSV com manchetes anotadas
+└── notebooks/      # Notebook de experimentos e análises (Google Colab)
 ```
 
-| Arquivo | Descrição |
+| Pasta | Descrição |
 | --- | --- |
-| `clickbait_bertimbau_v3.py` | Pipeline de treinamento, classificação e API |
-| `novo dataset + noticias clickbait csv.csv` | Base de manchetes com rótulos binários |
-| `tcc_clickbait.ipynb` | Experimentos e execução no Google Colab |
+| [`model/`](model/README.md) | Pipeline de treino, inferência, API FastAPI (`api.py`, `clickbait_bertimbau_v3.py`), `requirements.txt` e modelo treinado (`modelo_bertimbau_clickbait/`) |
+| [`extension/`](extension/README.md) | Extensão Chrome/Edge (Manifest V3) com badges visuais, popup de estatísticas e testes |
+| [`data/`](data/) | Base de manchetes com rótulos binários (`novo dataset + noticias clickbait csv.csv`) |
+| [`notebooks/`](notebooks/) | Experimentos e execução no Google Colab (`tcc_clickbait.ipynb`) |
 
-Os pesos do classificador treinado e os relatórios de avaliação não estão incluídos no repositório. Eles são gerados pelo comando `train`.
+Os pesos do modelo treinado (`model/modelo_bertimbau_clickbait/model.safetensors`) são versionados com **Git LFS**. Caso queira re-treinar do zero, utilize o comando `train` descrito abaixo.
+
+## Início rápido
+
+### 1. Preparar o ambiente e iniciar a API
+
+```bash
+# Clone o repositório (com Git LFS instalado para baixar os pesos do modelo)
+git clone https://github.com/knutzin/tcc_clickbait.git
+cd tcc_clickbait
+python -m venv .venv
+```
+
+Ative o ambiente virtual:
+
+- **Windows (PowerShell):** `.venv\Scripts\Activate.ps1`
+- **Windows (CMD):** `.venv\Scripts\activate`
+- **Linux/macOS:** `source .venv/bin/activate`
+
+Instale as dependências e suba a API:
+
+```bash
+python -m pip install -r model/requirements.txt
+python model/api.py
+# → http://127.0.0.1:8000/health
+```
+
+### 2. Instalar a extensão no Chrome
+
+1. Acesse `chrome://extensions/`
+2. Ative o **Modo desenvolvedor**
+3. Clique em **"Carregar sem compactação"** e selecione a pasta `extension/`
+
+### 3. Navegar por portais de notícias
+
+Com a API rodando localmente, as manchetes são classificadas automaticamente com badges visuais:
+
+- **⚠️ Clickbait** (vermelho)
+- **✓ Não Clickbait** (verde)
+
+Para mais detalhes sobre a extensão e sua arquitetura, consulte [`extension/README.md`](extension/README.md).
 
 ## Dataset
 
-O CSV utiliza codificação UTF-8, separador `;` e as seguintes colunas:
+O arquivo `data/novo dataset + noticias clickbait csv.csv` utiliza codificação UTF-8, separador `;` e as seguintes colunas:
 
 | Coluna | Conteúdo |
 | --- | --- |
@@ -63,34 +106,14 @@ Aplicando a normalização de espaços do script, são removidos 349 registros d
 
 Para treinar com outra base, mantenha as duas colunas obrigatórias. O carregamento descarta títulos ausentes ou vazios, rejeita rótulos ausentes ou inválidos e interrompe o treinamento se houver títulos iguais com rótulos diferentes. É necessário ter exemplos das duas classes em quantidade suficiente para a divisão estratificada.
 
-## Preparação do ambiente
+## Preparação do ambiente (detalhes)
 
-É necessário um ambiente Python 3 compatível com PyTorch e Transformers. O repositório não fixa versões das dependências nem informa uma versão mínima de Python testada.
+É necessário um ambiente Python 3 compatível com PyTorch e Transformers.
 
-Clone o projeto:
-
-```bash
-git clone https://github.com/knutzin/tcc_clickbait.git
-cd tcc_clickbait
-python -m venv .venv
-```
-
-Ative o ambiente no Windows PowerShell:
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-Ou no Linux/macOS:
+Para instalar as dependências principais:
 
 ```bash
-source .venv/bin/activate
-```
-
-Instale as dependências utilizadas pelo script:
-
-```bash
-python -m pip install torch transformers accelerate scikit-learn pandas numpy fastapi uvicorn
+python -m pip install -r model/requirements.txt
 ```
 
 Para executar o notebook localmente e exportar sua análise para Excel:
@@ -103,10 +126,10 @@ O primeiro treinamento precisa de acesso à internet para baixar o modelo-base e
 
 ## Treinamento
 
-Execute na raiz do repositório:
+Execute a partir da raiz do repositório:
 
 ```bash
-python clickbait_bertimbau_v3.py train --csv "novo dataset + noticias clickbait csv.csv"
+python model/clickbait_bertimbau_v3.py train --csv "data/novo dataset + noticias clickbait csv.csv" --output-dir model
 ```
 
 O pipeline realiza as seguintes etapas:
@@ -135,13 +158,13 @@ O pipeline realiza as seguintes etapas:
 Exemplo com parâmetros explícitos:
 
 ```bash
-python clickbait_bertimbau_v3.py train --csv "novo dataset + noticias clickbait csv.csv" --output-dir saida_bertimbau --epochs 4 --train-batch-size 8 --eval-batch-size 16 --gradient-accumulation-steps 2 --learning-rate 2e-5
+python model/clickbait_bertimbau_v3.py train --csv "data/novo dataset + noticias clickbait csv.csv" --output-dir saida_bertimbau --epochs 4 --train-batch-size 8 --eval-batch-size 16 --gradient-accumulation-steps 2 --learning-rate 2e-5
 ```
 
 ### Arquivos gerados
 
 ```text
-saida_bertimbau/
+<output-dir>/
 ├── checkpoints/
 ├── split_train.csv
 ├── split_validation.csv
@@ -158,14 +181,12 @@ saida_bertimbau/
 - `confusion_matrix.csv`: matriz organizada como `[[VN, FP], [FN, VP]]`, com linhas representando as classes reais e colunas representando as predições.
 - `split_*.csv`: conjuntos efetivamente utilizados, salvos com separador `;`.
 
-As métricas dependem da execução do treinamento. O repositório não inclui resultados finais que permitam informar uma acurácia ou um F1 já comprovados.
-
 ## Classificação de um título
 
-Após treinar o modelo:
+Via terminal:
 
 ```bash
-python clickbait_bertimbau_v3.py classify --model-dir saida_bertimbau/modelo_bertimbau_clickbait --titulo "Você não vai acreditar no que aconteceu!"
+python model/clickbait_bertimbau_v3.py classify --model-dir model/modelo_bertimbau_clickbait --titulo "Você não vai acreditar no que aconteceu!"
 ```
 
 A saída é um JSON com os campos:
@@ -181,10 +202,10 @@ O classificador carrega automaticamente `limiar.json`. Caso esse arquivo não ex
 Também é possível usar o classificador em Python:
 
 ```python
-from clickbait_bertimbau_v3 import ClassificadorClickbait
+from model.clickbait_bertimbau_v3 import ClassificadorClickbait
 
 classificador = ClassificadorClickbait(
-    "saida_bertimbau/modelo_bertimbau_clickbait"
+    "model/modelo_bertimbau_clickbait"
 )
 
 resultado = classificador.predict_one("Prefeitura anuncia novas linhas de ônibus")
@@ -202,7 +223,7 @@ print(resultados)
 O arquivo de entrada precisa conter a coluna de títulos, mas não precisa ter rótulos de referência:
 
 ```bash
-python clickbait_bertimbau_v3.py classify-csv --model-dir saida_bertimbau/modelo_bertimbau_clickbait --csv noticias.csv --output noticias_classificadas.csv
+python model/clickbait_bertimbau_v3.py classify-csv --model-dir model/modelo_bertimbau_clickbait --csv noticias.csv --output noticias_classificadas.csv
 ```
 
 O comando preserva as colunas existentes e adiciona ou substitui `clickbait_label_bot`. A probabilidade não é exportada por esse comando.
@@ -210,17 +231,23 @@ O comando preserva as colunas existentes e adiciona ou substitui `clickbait_labe
 Para personalizar a leitura:
 
 ```bash
-python clickbait_bertimbau_v3.py classify-csv --model-dir saida_bertimbau/modelo_bertimbau_clickbait --csv noticias.csv --output noticias_classificadas.csv --text-column manchete --sep "," --batch-size 32
+python model/clickbait_bertimbau_v3.py classify-csv --model-dir model/modelo_bertimbau_clickbait --csv noticias.csv --output noticias_classificadas.csv --text-column manchete --sep "," --batch-size 32
 ```
 
 O separador informado também é usado na saída. Títulos ausentes, vazios ou compostos apenas por espaços interrompem a classificação; remova ou preencha esses registros antes de executar o comando. O diretório de destino do CSV deve existir.
 
 ## API HTTP
 
-Inicie a API com um modelo já treinado:
+Inicie a API pelo ponto de entrada padrão (carrega `model/modelo_bertimbau_clickbait` em `127.0.0.1:8000`):
 
 ```bash
-python clickbait_bertimbau_v3.py serve --model-dir saida_bertimbau/modelo_bertimbau_clickbait --host 127.0.0.1 --port 8000
+python model/api.py
+```
+
+Ou diretamente pelo script principal informando um diretório de modelo específico:
+
+```bash
+python model/clickbait_bertimbau_v3.py serve --model-dir model/modelo_bertimbau_clickbait --host 127.0.0.1 --port 8000
 ```
 
 A documentação interativa fica em [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
@@ -252,14 +279,14 @@ Corpo JSON para `POST /classificar-lote`:
 
 A rota individual retorna os mesmos campos da classificação por terminal. A rota em lote retorna um objeto com a chave `resultados`, contendo a lista das classificações.
 
-O esquema da requisição individual define títulos entre 1 e 1.000 caracteres; o esquema em lote define listas entre 1 e 100 itens. O classificador rejeita títulos vazios após a limpeza. O código configura CORS para aceitar qualquer origem durante os testes. Se `--host` for omitido, o servidor usa `0.0.0.0`.
+O esquema da requisição individual define títulos entre 1 e 1.000 caracteres; o esquema em lote define listas entre 1 e 100 itens. O classificador rejeita títulos vazios após a limpeza. Por padrão, o servidor escuta apenas em `127.0.0.1` (uso local com a extensão). Para mais detalhes sobre variáveis de ambiente e configuração, consulte [`model/README.md`](model/README.md).
 
 ## Google Colab
 
-[Abrir notebook no Google Colab](https://colab.research.google.com/github/knutzin/tcc_clickbait/blob/main/tcc_clickbait.ipynb)
+[Abrir notebook no Google Colab](https://colab.research.google.com/github/knutzin/tcc_clickbait/blob/main/notebooks/tcc_clickbait.ipynb)
 
 1. Ative uma GPU no ambiente de execução para usar a célula de verificação de GPU como está escrita.
-2. Envie `clickbait_bertimbau_v3.py` e `novo dataset + noticias clickbait csv.csv` para `/content`.
+2. Envie `model/clickbait_bertimbau_v3.py` e `data/novo dataset + noticias clickbait csv.csv` para `/content`.
 3. Execute a instalação das dependências e a célula de treinamento.
 4. Execute as células de análise de falsos negativos e classificação manual após o treinamento.
 
@@ -276,17 +303,21 @@ with open(f"{model_dir}/limiar.json", encoding="utf-8") as arquivo:
 
 A análise de falsos negativos exporta `clickbaits_nao_detectados.xlsx`. Instale `openpyxl` se o ambiente não tiver um mecanismo para escrita de arquivos Excel. A chamada `torch.cuda.get_device_name(0)` da primeira célula exige CUDA disponível.
 
+## Tecnologias
+
+- **Modelo**: [BERTimbau](https://huggingface.co/neuralmind/bert-base-portuguese-cased) via HuggingFace Transformers + PyTorch
+- **API**: FastAPI + Uvicorn
+- **Extensão**: JavaScript puro, Chrome Manifest V3
+
 ## Observações sobre reprodução
 
 - A semente utilizada no código é `42`; os resultados ainda podem variar conforme hardware e versões das bibliotecas.
-- O repositório não inclui um arquivo de dependências com versões fixadas.
 - Não há documentação adicional sobre a origem da base e o procedimento de anotação dos rótulos.
-- O projeto disponibiliza a API, mas não contém uma extensão de navegador ou interface web.
 - Não há arquivo de licença no repositório.
 
 Para consultar os argumentos disponíveis:
 
 ```bash
-python clickbait_bertimbau_v3.py --help
-python clickbait_bertimbau_v3.py train --help
+python model/clickbait_bertimbau_v3.py --help
+python model/clickbait_bertimbau_v3.py train --help
 ```
